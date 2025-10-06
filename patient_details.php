@@ -1,4 +1,5 @@
 <?php
+header('Content-Type: text/html; charset=utf-8');
 /**
  * Patient Details Page
  * Sistema de Pacientes - PHP Migration
@@ -7,14 +8,18 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
     exit;
 }
 
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
+// Busca usuário logado
+$stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 if (!$user || !$user['aprovado']) {
     session_destroy();
     redirect('login.php?error=acesso_bloqueado');
@@ -25,39 +30,42 @@ if (!$user || !$user['aprovado']) {
 $patient_id = intval($_GET['id'] ?? 0);
 
 if (!$patient_id) {
-    redirect('dashboard.php', 'Paciente não encontrado.', 'error');
+    redirect('dashboard.php', 'Paciente n�o encontrado.', 'error');
 }
 
 // Get patient details (ensure it belongs to current user)
-$sql = "SELECT * FROM pacientes WHERE id = ? AND usuario_id = ?";
-$paciente = $db->fetch($sql, [$patient_id, $user['id']]);
+$stmtPac = $db->prepare("SELECT * FROM pacientes WHERE id = ? AND usuario_id = ?");
+$stmtPac->execute([$patient_id, $user['id']]);
+$paciente = $stmtPac->fetch(PDO::FETCH_ASSOC);
 if (!$paciente) {
-    redirect('dashboard.php', 'Paciente não encontrado.', 'error');
+    redirect('dashboard.php', 'Paciente n�o encontrado.', 'error');
 }
 
 // Get patient payments
-$sql = "SELECT * FROM pagamentos WHERE paciente_id = ? ORDER BY data_pagamento DESC";
-$pagamentos = $db->fetchAll($sql, [$patient_id]);
+$stmtPag = $db->prepare("SELECT * FROM pagamentos WHERE paciente_id = ? ORDER BY data_pagamento DESC");
+$stmtPag->execute([$patient_id]);
+$pagamentos = $stmtPag->fetchAll(PDO::FETCH_ASSOC);
 
 // Get patient files
-$sql = "SELECT * FROM arquivos WHERE paciente_id = ? ORDER BY data_upload DESC";
-$arquivos = $db->fetchAll($sql, [$patient_id]);
+$stmtArq = $db->prepare("SELECT * FROM arquivos WHERE paciente_id = ? ORDER BY data_upload DESC");
+$stmtArq->execute([$patient_id]);
+$arquivos = $stmtArq->fetchAll(PDO::FETCH_ASSOC);
 
 // Handle evolution form submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['conteudo'])) {
     $csrf_token = $_POST['csrf_token'] ?? '';
     $conteudo = sanitize($_POST['conteudo'] ?? '');
-    
+
     if (verifyCSRFToken($csrf_token) && !empty($conteudo)) {
-        $sql = "INSERT INTO evolucoes (paciente_id, conteudo) VALUES (?, ?)";
+        $stmtEvo = $db->prepare("INSERT INTO evolucoes (paciente_id, conteudo) VALUES (?, ?)");
         try {
-            $db->execute($sql, [$patient_id, $conteudo]);
-            redirect("patient_details.php?id=$patient_id", 'Evolução adicionada com sucesso!');
+            $stmtEvo->execute([$patient_id, $conteudo]);
+            redirect("patient_details.php?id=$patient_id", 'Evolu��o adicionada com sucesso!');
         } catch (Exception $e) {
-            $error = 'Erro ao adicionar evolução: ' . $e->getMessage();
+            $error = 'Erro ao adicionar evolu��o: ' . $e->getMessage();
         }
     } else {
-        $error = 'Erro: dados inválidos.';
+        $error = 'Erro: dados inv�lidos.';
     }
 }
 
@@ -71,72 +79,94 @@ $show_nav = true;
 require_once 'includes/header.php';
 ?>
 
-<!-- Título da Página -->
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title><?php echo htmlspecialchars($page_title); ?></title>
+    <!-- Inclua seus CSS aqui -->
+</head>
+<body>
+
+<!-- T�tulo da P�gina -->
 <h2>Detalhes do Paciente</h2>
 
 <!-- Informações do Paciente -->
 <section class="patient-info">
-    <h3>Informações Básicas</h3>
+    <h3>Informações do Paciente</h3>
     <table class="info-table">
         <tbody>
-            <tr><td><strong>Nome:</strong> <?php echo htmlspecialchars($paciente['nome']); ?></td></tr>
-            <tr><td><strong>Sexo:</strong> <?php echo htmlspecialchars($paciente['sexo']); ?></td></tr>
-            <tr><td><strong>Data de Nascimento:</strong> <?php echo formatDate($paciente['data_nascimento']); ?></td></tr>
-            <tr><td><strong>Estado Civil:</strong> <?php echo htmlspecialchars($paciente['estado_civil']); ?></td></tr>
-            <tr><td><strong>Escolaridade:</strong> <?php echo htmlspecialchars($paciente['escolaridade']); ?></td></tr>
-            <tr><td><strong>Trabalha no Momento:</strong> <?php echo htmlspecialchars($paciente['trabalha_no_momento']); ?></td></tr>
-            <tr><td><strong>Profissão:</strong> <?php echo htmlspecialchars($paciente['profissao']); ?></td></tr>
-            
-            <!-- Campo atualizado: Possui Filhos -->
-            <tr><td><strong>Possui Filhos:</strong> <?php echo htmlspecialchars($paciente['possui_filhos'] ?? $paciente['filhos'] ?? 'N/A'); ?></td></tr>
-            
-            <!-- Campos de responsável (exibido apenas se menor/tutelado) -->
-            <?php if (($paciente['e_menor_tutelado'] ?? 'Não') === 'Sim'): ?>
-            <tr><td colspan="2"><strong>--- DADOS DO RESPONSÁVEL ---</strong></td></tr>
-            <tr><td><strong>É menor/tutelado:</strong> <?php echo htmlspecialchars($paciente['e_menor_tutelado']); ?></td></tr>
-            <tr><td><strong>Nome do Responsável:</strong> <?php echo htmlspecialchars($paciente['responsavel_nome'] ?? ''); ?></td></tr>
-            <tr><td><strong>CPF do Responsável:</strong> <?php echo htmlspecialchars($paciente['responsavel_cpf'] ?? ''); ?></td></tr>
-            <tr><td><strong>Contato do Responsável:</strong> <?php echo htmlspecialchars($paciente['responsavel_contato'] ?? ''); ?></td></tr>
-            <tr><td><strong>Grau de Parentesco:</strong> <?php echo htmlspecialchars($paciente['responsavel_parentesco'] ?? ''); ?></td></tr>
-            <tr><td colspan="2"><strong>--- FIM DADOS RESPONSÁVEL ---</strong></td></tr>
-            <?php endif; ?>
-            
-            <!-- Campo religião removido conforme solicitação -->
-            <tr><td><strong>Usa Medicamentos:</strong> <?php echo htmlspecialchars($paciente['toma_algum_medicamento']); ?></td></tr>
-            <tr><td><strong>Qual:</strong> <?php echo htmlspecialchars($paciente['qual_medicamento']); ?></td></tr>
-            
-            <!-- Campo rede de apoio melhorado -->
-            <tr><td><strong>Rede de Apoio:</strong> <pre style="white-space: pre-wrap; font-family: inherit;"><?php echo htmlspecialchars($paciente['rede_de_apoio']); ?></pre></td></tr>
-            
-            <tr><td><strong>Contato de Emergência:</strong> <?php echo htmlspecialchars($paciente['contato_de_emergencia']); ?></td></tr>
-            <tr><td><strong>Psicoterapia Anterior:</strong> <?php echo htmlspecialchars($paciente['atendimento']); ?></td></tr>
-            
-            <!-- Campos separados conforme nova estrutura -->
-            <tr><td><strong>Tipo de Atendimento Ofertado:</strong> <pre style="white-space: pre-wrap; font-family: inherit;"><?php echo htmlspecialchars($paciente['tipo_atendimento_ofertado'] ?? $paciente['atendimento_tipo_tempo_motivo'] ?? ''); ?></pre></td></tr>
-            <tr><td><strong>Motivo da Procura/Queixa:</strong> <pre style="white-space: pre-wrap; font-family: inherit;"><?php echo htmlspecialchars($paciente['motivo_procura_queixa'] ?? $paciente['motivo_e_objetivo'] ?? ''); ?></pre></td></tr>
-            
-            <tr><td><strong>Disponibilidade:</strong> <?php echo htmlspecialchars($paciente['disponibilidade']); ?></td></tr>
-        </tbody>
-    </table>
+        <?php
+        // Campos comuns (nãoo relacionados a menor tutelado)
+        $fields_comuns = [
+            'nome' => 'Nome',
+            'telefone' => 'Telefone',
+            'endereco' => 'Endereço',
+            'data_nascimento' => 'Data de Nascimento',
+            'cpf' => 'CPF',
+            'sexo' => 'Sexo',
+            'email' => 'Email',
+            'estado_civil' => 'Estado Civil',
+            'filhos' => 'Filhos',
+            'filhos_quantidade' => 'Filhos Quantidade',
+            'atendimento' => 'Psicoterapia Anterior',
+            'atendimento_tipo_tempo_motivo' => 'Atendimento Tipo/Tempo/Motivo',
+            'escolaridade' => 'Escolaridade',
+            'trabalha_no_momento' => 'Trabalha no Momento',
+            'profissao' => 'Profissão',
+            'toma_algum_medicamento' => 'Toma Algum Medicamento',
+            'qual_medicamento' => 'Qual Medicamento',
+            'disponibilidade' => 'Disponibilidade',
+            'rede_de_apoio' => 'Rede de Apoio',
+            'contato_de_emergencia' => 'Contato de Emergência',
+            'motivo_e_objetivo' => 'Motivo/Objetivo',
+            'observacoes' => 'Observações',
+            'created_at' => 'Criado em',
+            'updated_at' => 'Atualizado em',
+            'telefone_alternativo' => 'Telefone Alternativo',
+            'possui_filhos' => 'Possui Filhos'
+        ];
 
-    <!-- Informações Extras -->
-    <h3>Informações Extras</h3>
-    <table class="info-table">
-        <tbody>
-            <tr><td><strong>Endereço:</strong> <?php echo htmlspecialchars($paciente['endereco']); ?></td></tr>
-            <tr><td><strong>CPF:</strong> <?php echo htmlspecialchars($paciente['cpf']); ?></td></tr>
-            <tr><td><strong>Email:</strong> <?php echo htmlspecialchars($paciente['email']); ?></td></tr>
-            <tr><td><strong>Telefone:</strong> <?php echo htmlspecialchars($paciente['telefone']); ?></td></tr>
-            <!-- Novo campo: Telefone Alternativo -->
-            <?php if (!empty($paciente['telefone_alternativo'])): ?>
-            <tr><td><strong>Telefone Alternativo:</strong> <?php echo htmlspecialchars($paciente['telefone_alternativo']); ?></td></tr>
-            <?php endif; ?>
-            <tr><td><strong>Observações:</strong> <pre style="white-space: pre-wrap; font-family: inherit;"><?php echo htmlspecialchars($paciente['observacoes']); ?></pre></td></tr>
+        // Campos específicos de menor tutelado
+        $fields_menor_tutelado = [
+            'menor_tutelado' => 'Menor Tutelado',
+            'responsavel_nome' => 'Responsável Nome',
+            'responsavel_cpf' => 'Responsável CPF',
+            'responsavel_endereco' => 'Responsável Endereço',
+            'responsavel_telefone' => 'Responsável Telefone',
+            'responsavel_email' => 'Responsável Email',
+            'responsavel_parentesco' => 'Responsável Parentesco',
+            'tipo_atendimento_ofertado' => 'Tipo Atendimento Ofertado',
+            'motivo_procura_queixa' => 'Motivo Procura/Queixa',
+            'e_menor_tutelado' => 'É Menor/Tutelado',
+            'motivo_procura_terapia' => 'Motivo Procura Terapia',
+            'motivo_atendimento_defeito' => 'Motivo Atendimento Defeito',
+            's_e_menor_tutelado' => 'Se Menor/Tutelado'
+        ];
+
+        // Se for menor tutelado, mostra todos os campos
+        if (!empty($paciente['menor_tutelado']) && $paciente['menor_tutelado']) {
+            $fields = $fields_comuns + $fields_menor_tutelado;
+        } else {
+            // Caso contrário, mostra apenas os campos comuns
+            $fields = $fields_comuns;
+        }
+
+        foreach ($fields as $key => $label) {
+            echo "<tr><td><strong>{$label}:</strong> ";
+            if ($key == 'data_nascimento' || $key == 'created_at' || $key == 'updated_at') {
+                echo !empty($paciente[$key]) ? formatDate($paciente[$key]) : '';
+            } else {
+                echo !empty($paciente[$key]) ? nl2br(htmlspecialchars($paciente[$key])) : '';
+            }
+            echo "</td></tr>";
+        }
+        ?>
         </tbody>
     </table>
 </section>
 
-<!-- Informações de Pagamento -->
+<!-- Informa��es de Pagamento -->
 <section class="payment-info">
     <h3>Informações de Pagamento</h3>
     <div class="pagamento-area">
@@ -166,10 +196,10 @@ require_once 'includes/header.php';
                                     <br><small>Intermediado: <?php echo formatCurrency($pagamento['valor_intermediado']); ?></small>
                                 <?php endif; ?>
                             </td>
-                            <td><?php echo htmlspecialchars($pagamento['recibo_receita_saude'] ?? 'Não'); ?></td>
+                            <td><?php echo htmlspecialchars($pagamento['recibo_receita_saude'] ?? 'N�o'); ?></td>
                             <td>
                                 <?php if (!empty($pagamento['observacoes_pagamento'])): ?>
-                                    <small title="<?php echo htmlspecialchars($pagamento['observacoes_pagamento']); ?>">📝</small><br>
+                                    <small title="<?php echo htmlspecialchars($pagamento['observacoes_pagamento']); ?>">??</small><br>
                                 <?php endif; ?>
                                 <form action="payment_delete.php" method="post" style="display:inline;">
                                     <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
@@ -182,7 +212,7 @@ require_once 'includes/header.php';
                     <?php endforeach; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="4">Nenhum pagamento encontrado.</td>
+                        <td colspan="6">Nenhum pagamento encontrado.</td>
                     </tr>
                 <?php endif; ?>
             </tbody>
@@ -232,7 +262,7 @@ require_once 'includes/header.php';
     </table>
 </section>
 
-<!-- Evoluções -->
+<!-- Evolu��es -->
 <section class="evolucao-container">
     <h2>Evoluções do Paciente</h2>
     <div class="nova-evolucao">
@@ -256,6 +286,7 @@ require_once 'includes/header.php';
         <li><a href="patient_delete.php?id=<?php echo $paciente['id']; ?>">Excluir Paciente</a></li>
         <li><a href="patient_edit.php?id=<?php echo $paciente['id']; ?>">Editar Paciente</a></li>
         <li><a href="payment_list.php?patient_id=<?php echo $paciente['id']; ?>">Ver Pagamentos</a></li>
+        <a class="btn" href="contrato_paciente.php?id=<?php echo $paciente['id']; ?>" target="_blank">Contrato de Serviços Psicológicos</a>
         <li>
             <form action="logout.php" method="post" style="display: inline;">
                 <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
@@ -270,3 +301,5 @@ require_once 'includes/header.php';
     });
 </script>
 <?php require_once 'includes/footer.php'; ?>
+</body>
+</html>

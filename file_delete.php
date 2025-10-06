@@ -7,14 +7,18 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
     exit;
 }
 
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
+// Busca usuário logado
+$stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 if (!$user || !$user['aprovado']) {
     session_destroy();
     redirect('login.php?error=acesso_bloqueado');
@@ -41,11 +45,13 @@ if (!$patient_id || !$file_id) {
 }
 
 // Verify patient belongs to user and file exists
-$sql = "SELECT a.id, a.arquivo_path 
+$stmtArq = $db->prepare("SELECT a.id, a.arquivo_path 
         FROM arquivos a 
         JOIN pacientes p ON a.paciente_id = p.id 
-        WHERE a.id = ? AND a.paciente_id = ? AND p.usuario_id = ?";
-$arquivo = $db->fetch($sql, [$file_id, $patient_id, $user['id']]);
+        WHERE a.id = ? AND a.paciente_id = ? AND p.usuario_id = ?");
+$stmtArq->execute([$file_id, $patient_id, $user['id']]);
+$arquivo = $stmtArq->fetch(PDO::FETCH_ASSOC);
+
 if (!$arquivo) {
     redirect('dashboard.php', 'Arquivo não encontrado.', 'error');
 }
@@ -57,8 +63,8 @@ if (file_exists($arquivo['arquivo_path'])) {
 
 // Delete record from database
 try {
-    $sql = "DELETE FROM arquivos WHERE id = ?";
-    $db->execute($sql, [$file_id]);
+    $stmtDel = $db->prepare("DELETE FROM arquivos WHERE id = ?");
+    $stmtDel->execute([$file_id]);
     redirect("patient_details.php?id=$patient_id", 'Arquivo excluído com sucesso!');
 } catch (Exception $e) {
     redirect("patient_details.php?id=$patient_id", 'Erro ao excluir arquivo: ' . $e->getMessage(), 'error');

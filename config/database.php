@@ -6,9 +6,9 @@
 
 // Database configuration from Django settings
 define('DB_HOST', 'localhost');
-define('DB_NAME', 'stepsi_db');
-define('DB_USER', 'root');
-define('DB_PASS', '');
+define('DB_NAME', 'josdevco_db_saude');
+define('DB_USER', 'josdevco_db_saude');
+define('DB_PASS', 'Bento121021@');
 define('DB_PORT', '3306');
 define('DB_CHARSET', 'utf8mb4');
 
@@ -81,5 +81,25 @@ class Database {
 // Helper function to get database instance
 function getDB() {
     return Database::getInstance();
+}
+/**
+ * Altera a senha de um usuário cadastrado
+ * @param PDO $db Conexão PDO do banco
+ * @param int $userId ID do usuário
+ * @param string $newPassword Nova senha em texto puro
+ * @return bool|string true se sucesso, mensagem de erro se falhar
+ */
+function alterarSenhaUsuario($db, $userId, $newPassword) {
+    if (strlen($newPassword) < 8) {
+        return "A senha deve ter pelo menos 8 caracteres.";
+    }
+    $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+    try {
+        $stmt = $db->prepare("UPDATE users SET password = ? WHERE id = ?");
+        $stmt->execute([$hash, $userId]);
+        return true;
+    } catch (Exception $e) {
+        return "Erro ao alterar senha: " . $e->getMessage();
+    }
 }
 ?>

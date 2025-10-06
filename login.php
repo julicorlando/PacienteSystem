@@ -1,19 +1,28 @@
 <?php
-/**
- * Login Page
- * Sistema de Pacientes - PHP Migration
- */
-
 require_once 'includes/functions.php';
 
-// Redirect if already logged in
 session_start();
-$db = getDB();
+$db = db();
+
+// Redirect if already logged in
 if (isset($_SESSION['user_id'])) {
     // Busca usuário logado e verifica se está liberado
-    $user = $db->fetch("SELECT aprovado FROM users WHERE id = ?", [$_SESSION['user_id']]);
+    $stmt = $db->prepare("SELECT aprovado FROM users WHERE id = ?");
+    $stmt->execute([$_SESSION['user_id']]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
     if ($user && $user['aprovado']) {
-        redirect('dashboard.php');
+        // Verifica cobrança paga do mês vigente antes de liberar acesso
+        $mes_referencia = date('Y-m-01');
+        $stmt2 = $db->prepare("SELECT status FROM cobrancas WHERE usuario_id = ? AND mes_referencia = ?");
+        $stmt2->execute([$_SESSION['user_id'], $mes_referencia]);
+        $cobranca = $stmt2->fetch(PDO::FETCH_ASSOC);
+        if ($cobranca && $cobranca['status'] === 'pago') {
+            redirect('dashboard.php');
+        } else {
+            session_destroy();
+            redirect('login_profissional.php?error=cobranca_pendente');
+        }
     }
     // Se não estiver liberado, faz logout
     session_destroy();
@@ -23,6 +32,9 @@ if (isset($_SESSION['user_id'])) {
 $error = '';
 if (isset($_GET['error']) && $_GET['error'] == 'acesso_bloqueado') {
     $error = 'Seu acesso foi bloqueado pelo administrador.';
+}
+if (isset($_GET['error']) && $_GET['error'] == 'cobranca_pendente') {
+    $error = 'Seu pagamento deste mês não foi identificado. Entre em contato com o administrador.';
 }
 
 // Handle login form submission
@@ -38,15 +50,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Por favor, preencha todos os campos.';
     } else {
         // Busca usuário pelo username
-        $user = $db->fetch("SELECT * FROM users WHERE username = ? AND is_active = 1", [$username]);
+        $stmt = $db->prepare("SELECT * FROM users WHERE username = ? AND is_active = 1");
+        $stmt->execute([$username]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$user || !password_verify($password, $user['password'])) {
             $error = 'Usuário ou senha inválidos. Tente novamente.';
         } elseif (!$user['aprovado']) {
             $error = 'Seu acesso ainda não foi liberado pelo administrador.';
         } else {
-            // Login OK
-            $_SESSION['user_id'] = $user['id'];
-            redirect('dashboard.php', 'Login realizado com sucesso!');
+            // Verifica cobrança paga do mês vigente antes de liberar acesso
+            $mes_referencia = date('Y-m-01');
+            $stmt2 = $db->prepare("SELECT status FROM cobrancas WHERE usuario_id = ? AND mes_referencia = ?");
+            $stmt2->execute([$user['id'], $mes_referencia]);
+            $cobranca = $stmt2->fetch(PDO::FETCH_ASSOC);
+            if ($cobranca && $cobranca['status'] === 'pago') {
+                // Login OK
+                $_SESSION['user_id'] = $user['id'];
+                redirect('dashboard.php', 'Login realizado com sucesso!');
+            } else {
+                $error = "Seu pagamento deste mês não foi identificado. Entre em contato com o administrador.";
+            }
         }
     }
 }

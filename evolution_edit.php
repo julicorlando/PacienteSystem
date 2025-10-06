@@ -7,7 +7,7 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
@@ -24,15 +24,19 @@ if (!$patient_id || !$evolution_id) {
 }
 
 // Get patient (ensure belongs to user)
-$sql = "SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?";
-$paciente = $db->fetch($sql, [$patient_id, $user_id]);
+$stmtPac = $db->prepare("SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?");
+$stmtPac->execute([$patient_id, $user_id]);
+$paciente = $stmtPac->fetch(PDO::FETCH_ASSOC);
+
 if (!$paciente) {
     redirect('dashboard.php', 'Paciente não encontrado.', 'error');
 }
 
 // Get evolution (ensure belongs to patient)
-$sql = "SELECT * FROM evolucoes WHERE id = ? AND paciente_id = ?";
-$evolucao = $db->fetch($sql, [$evolution_id, $patient_id]);
+$stmtEvo = $db->prepare("SELECT * FROM evolucoes WHERE id = ? AND paciente_id = ?");
+$stmtEvo->execute([$evolution_id, $patient_id]);
+$evolucao = $stmtEvo->fetch(PDO::FETCH_ASSOC);
+
 if (!$evolucao) {
     redirect("evolution_list.php?patient_id=$patient_id", 'Evolução não encontrada.', 'error');
 }
@@ -55,8 +59,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if (empty($errors)) {
         try {
-            $sql = "UPDATE evolucoes SET conteudo = ?, data = ? WHERE id = ? AND paciente_id = ?";
-            $db->execute($sql, [$conteudo, $data, $evolution_id, $patient_id]);
+            $stmtUpdate = $db->prepare("UPDATE evolucoes SET conteudo = ?, data = ? WHERE id = ? AND paciente_id = ?");
+            $stmtUpdate->execute([$conteudo, $data, $evolution_id, $patient_id]);
             redirect("evolution_list.php?patient_id=$patient_id", 'Evolução atualizada com sucesso!');
         } catch (Exception $e) {
             $errors[] = 'Erro ao atualizar evolução: ' . $e->getMessage();

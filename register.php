@@ -1,177 +1,115 @@
 <?php
-/**
- * Registration Page
- * Sistema de Pacientes - PHP Migration
- */
-
+session_start();
 require_once 'includes/functions.php';
+require_once 'includes/header.php'; // Include header
+$db = db();
 
-if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
-
-// Só permite cadastro se o usuário estiver autenticado e aprovado
-if (!isset($_SESSION['user_id'])) {
-    redirect('login.php');
-    exit;
-}
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
-if (!$user || !$user['aprovado']) {
-    session_destroy();
-    redirect('login.php?error=acesso_bloqueado');
+// Verifica se está logado
+if (empty($_SESSION['user_id'])) {
+    header('Location: login.php');
     exit;
 }
 
-$errors = [];
-$success = '';
+$user_id = $_SESSION['user_id'];
 
-// Handle registration form submission
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $username = sanitize($_POST['username'] ?? '');
-    $email = sanitize($_POST['email'] ?? '');
-    $password = $_POST['password1'] ?? '';
-    $password_confirm = $_POST['password2'] ?? '';
-    $first_name = sanitize($_POST['first_name'] ?? '');
-    $last_name = sanitize($_POST['last_name'] ?? '');
-    $csrf_token = $_POST['csrf_token'] ?? '';
-    
-    // Verify CSRF token
-    if (!verifyCSRFToken($csrf_token)) {
-        $errors[] = 'Token de segurança inválido.';
-    }
-    
-    // Validate required fields
-    $required_errors = validateRequired(['username', 'email', 'password1', 'password2'], $_POST);
-    $errors = array_merge($errors, $required_errors);
-    
-    // Validate username
-    if (!validateUsername($username)) {
-        $errors[] = 'Username deve conter apenas letras, números e _ com 3-150 caracteres.';
-    }
-    
-    // Validate email
-    if (!validateEmail($email)) {
-        $errors[] = 'Email inválido.';
-    }
-    
-    // Validate password
-    if ($password !== $password_confirm) {
-        $errors[] = 'As senhas não coincidem.';
+// Atualização dos dados
+$sucesso = false;
+$erro = "";
+
+if (isset($_POST['editar_dados'])) {
+    $first_name = trim($_POST['first_name'] ?? '');
+    $last_name = trim($_POST['last_name'] ?? '');
+    $profissao = trim($_POST['profissao'] ?? '');
+    $endereco = trim($_POST['endereco'] ?? '');
+    $telefone = trim($_POST['telefone'] ?? '');
+    $nova_senha = $_POST['nova_senha'] ?? '';
+
+    if (!$first_name || !$last_name || !$profissao || !$endereco || !$telefone) {
+        $erro = "Todos os campos são obrigatórios.";
     } else {
-        $password_errors = validatePassword($password);
-        $errors = array_merge($errors, $password_errors);
-    }
-    
-    // If no errors, attempt to register
-    if (empty($errors)) {
-        // Verifica se usuário existe
-        $existing_user = $db->fetch("SELECT id FROM users WHERE username = ?", [$username]);
-        $existing_email = $db->fetch("SELECT id FROM users WHERE email = ?", [$email]);
-        if ($existing_user) {
-            $errors[] = 'Nome de usuário já cadastrado.';
+        if (!empty($nova_senha)) {
+            $hash = password_hash($nova_senha, PASSWORD_DEFAULT);
+            $stmt = $db->prepare("UPDATE users SET first_name=?, last_name=?, profissao=?, endereco=?, telefone=?, password=? WHERE id=?");
+            $stmt->execute([$first_name, $last_name, $profissao, $endereco, $telefone, $hash, $user_id]);
+        } else {
+            $stmt = $db->prepare("UPDATE users SET first_name=?, last_name=?, profissao=?, endereco=?, telefone=? WHERE id=?");
+            $stmt->execute([$first_name, $last_name, $profissao, $endereco, $telefone, $user_id]);
         }
-        if ($existing_email) {
-            $errors[] = 'E-mail já cadastrado.';
-        }
-        if (empty($errors)) {
-            try {
-                $hash = password_hash($password, PASSWORD_DEFAULT);
-                $sql = "INSERT INTO users (username, email, password, first_name, last_name, aprovado) VALUES (?, ?, ?, ?, ?, ?)";
-                $db->execute($sql, [$username, $email, $hash, $first_name, $last_name, 1]);
-                $success = 'Usuário cadastrado com sucesso!';
-                $_POST = [];
-            } catch (Exception $e) {
-                $errors[] = 'Erro ao cadastrar usuário: ' . $e->getMessage();
-            }
-        }
+        $sucesso = true;
     }
 }
 
-// Set page variables
-$page_title = 'Cadastro';
-$css_files = ['cadastro.css'];
-$show_nav = true;
+// Busca dados atualizados do usuário
+$stmt = $db->prepare("SELECT * FROM users WHERE id=? LIMIT 1");
+$stmt->execute([$user_id]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-// Include header
-require_once 'includes/header.php';
+if (!$user) {
+    echo "Usuário não encontrado.";
+    exit;
+}
 ?>
-
-<div class="cadastro-container">
-    <h2>Cadastrar Novos Usuários</h2>
-    
-    <?php if (!empty($errors)): ?>
-        <div class="error-messages">
-            <?php foreach ($errors as $error): ?>
-                <p class="error"><?php echo htmlspecialchars($error); ?></p>
-            <?php endforeach; ?>
-        </div>
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meus Dados Cadastrais</title>
+    <link rel="stylesheet" href="static/css/admin.css">
+    <style>
+        .painel-user {
+            max-width: 600px;
+            margin: 32px auto;
+            background: #fff;
+            border-radius: 18px;
+            box-shadow: 0 8px 32px #0002;
+            padding: 32px 18px 24px 18px;
+        }
+        h2 {
+            text-align: center;
+            color: #a28ad6;
+            font-weight: bold;
+            margin-bottom: 24px;
+        }
+        .mensagem { max-width:500px; margin:10px auto; text-align:center; }
+        .erro { color:red; margin-bottom:12px;}
+        .sucesso { color:green; margin-bottom:12px;}
+        label { font-weight:500; margin-top:14px; display:block; }
+        input, select { width:100%; padding:8px; margin-bottom:12px; border-radius:5px; border:1px solid #d3d3d3;}
+        .btn-salvar { background:#245488; color:#fff; border:none; border-radius:6px; padding:10px 24px; cursor:pointer;}
+    </style>
+</head>
+<body>
+<div class="painel-user">
+    <h2>Meus Dados Cadastrais</h2>
+    <?php if ($erro): ?>
+        <div class="mensagem erro"><?= htmlspecialchars($erro) ?></div>
+    <?php elseif ($sucesso): ?>
+        <div class="mensagem sucesso">Dados atualizados com sucesso!</div>
     <?php endif; ?>
-    
-    <?php if ($success): ?>
-        <p class="success"><?php echo htmlspecialchars($success); ?></p>
-    <?php endif; ?>
-    
-    <form method="post">
-        <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
-        
-        <p>
-            <label for="id_username">Nome de usuário:</label>
-            <input type="text" name="username" id="id_username" required
-                   value="<?php echo htmlspecialchars($_POST['username'] ?? ''); ?>">
-            <small>Obrigatório. 150 caracteres ou menos. Apenas letras, números e @/./+/-/_ .</small>
-        </p>
-        
-        <p>
-            <label for="id_email">Email:</label>
-            <input type="email" name="email" id="id_email" required
-                   value="<?php echo htmlspecialchars($_POST['email'] ?? ''); ?>">
-        </p>
-        
-        <p>
-            <label for="id_first_name">Nome:</label>
-            <input type="text" name="first_name" id="id_first_name"
-                   value="<?php echo htmlspecialchars($_POST['first_name'] ?? ''); ?>">
-        </p>
-        
-        <p>
-            <label for="id_last_name">Sobrenome:</label>
-            <input type="text" name="last_name" id="id_last_name"
-                   value="<?php echo htmlspecialchars($_POST['last_name'] ?? ''); ?>">
-        </p>
-        
-        <p>
-            <label for="id_password1">Senha:</label>
-            <input type="password" name="password1" id="id_password1" required>
-            <small>Sua senha não pode ser muito parecida com suas outras informações pessoais.</small><br>
-            <small>Sua senha deve conter pelo menos 8 caracteres.</small><br>
-            <small>Sua senha não pode ser uma senha muito comum.</small><br>
-            <small>Sua senha não pode ser inteiramente numérica.</small>
-        </p>
-        
-        <p>
-            <label for="id_password2">Confirmação de senha:</label>
-            <input type="password" name="password2" id="id_password2" required>
-            <small>Digite a mesma senha de antes, para verificação.</small>
-        </p>
-        
-        <div class="button-group">
-            <button type="submit" class="btn-cadastrar">Cadastrar</button>
-            <button type="button" class="btn-voltar" onclick="goBack()">Voltar</button>
-        </div>
+    <form method="post" autocomplete="off">
+        <input type="hidden" name="editar_dados" value="1">
+        <label>Nome:</label>
+        <input type="text" name="first_name" value="<?= htmlspecialchars($user['first_name'] ?? '') ?>" required>
+        <label>Sobrenome:</label>
+        <input type="text" name="last_name" value="<?= htmlspecialchars($user['last_name'] ?? '') ?>" required>
+        <label>Profissão:</label>
+        <input type="text" name="profissao" value="<?= htmlspecialchars($user['profissao'] ?? '') ?>" required>
+        <label>Endereço profissional:</label>
+        <input type="text" name="endereco" value="<?= htmlspecialchars($user['endereco'] ?? '') ?>" required>
+        <label>Telefone/WhatsApp:</label>
+        <input type="text" name="telefone" value="<?= htmlspecialchars($user['telefone'] ?? '') ?>" required>
+        <!-- Campos protegidos (apenas visualização) -->
+        <label>E-mail:</label>
+        <input type="email" value="<?= htmlspecialchars($user['email'] ?? '') ?>" readonly>
+        <label>CPF:</label>
+        <input type="text" value="<?= htmlspecialchars($user['cpf'] ?? '') ?>" readonly>
+        <label>CRP:</label>
+        <input type="text" value="<?= htmlspecialchars($user['crp'] ?? '') ?>" readonly>
+        <label>Nova senha:</label>
+        <input type="password" name="nova_senha" placeholder="Preencha para alterar a senha">
+        <button type="submit" class="btn-salvar">Salvar Dados</button>
     </form>
+    <a href="dashboard.php" class="btn-admin btn-logout" style="display:block;text-align:center;">Voltar</a>
 </div>
-
-<script>
-    $(document).ready(function() {
-        window.goBack = function() {
-            window.location.href = "index.php";
-        };
-        $("h2").hide().fadeIn(1000);
-        $(".btn-cadastrar").on("click", function(event) {
-            if (!confirm("Tem certeza de que deseja cadastrar este usuário?")) {
-                event.preventDefault();
-            }
-        });
-    });
-</script>
-
-<?php require_once 'includes/footer.php'; ?>
+</body>
+</html>

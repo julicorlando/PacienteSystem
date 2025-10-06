@@ -4,21 +4,16 @@
  * Sistema de Pacientes - PHP Migration
  */
 
-require_once 'includes/auth.php';
-require_once 'includes/functions.php';
-
-// Verify CSRF token for POST requests
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $csrf_token = $_POST['csrf_token'] ?? '';
-    
-    if (!verifyCSRFToken($csrf_token)) {
-        redirect('index.php', 'Token de segurança inválido.', 'error');
-    }
+// Inicia sessão se necessário
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
-// Logout user
-$auth->logout();
+// Destroi todas as variáveis de sessão
+$_SESSION = [];
+session_destroy();
 
-// Redirect to homepage with message
-redirect('index.php', 'Logout realizado com sucesso!');
+// Redireciona para a página de login
+header('Location: login.php');
+exit;
 ?>

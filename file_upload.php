@@ -7,14 +7,18 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
     exit;
 }
 
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
+// Busca usuário logado
+$stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 if (!$user || !$user['aprovado']) {
     session_destroy();
     redirect('login.php?error=acesso_bloqueado');
@@ -40,8 +44,10 @@ if (!$patient_id) {
 }
 
 // Verify patient belongs to current user
-$sql = "SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?";
-$paciente = $db->fetch($sql, [$patient_id, $user['id']]);
+$stmtPac = $db->prepare("SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?");
+$stmtPac->execute([$patient_id, $user['id']]);
+$paciente = $stmtPac->fetch(PDO::FETCH_ASSOC);
+
 if (!$paciente) {
     redirect('dashboard.php', 'Paciente não encontrado.', 'error');
 }
@@ -60,8 +66,8 @@ if (!$upload_result['success']) {
 
 // Save file information to database
 try {
-    $sql = "INSERT INTO arquivos (paciente_id, arquivo_nome, arquivo_path) VALUES (?, ?, ?)";
-    $db->execute($sql, [
+    $stmtArq = $db->prepare("INSERT INTO arquivos (paciente_id, arquivo_nome, arquivo_path) VALUES (?, ?, ?)");
+    $stmtArq->execute([
         $patient_id, 
         $upload_result['original_name'], 
         $upload_result['filepath']

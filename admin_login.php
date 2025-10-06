@@ -1,5 +1,6 @@
 <?php
 session_start();
+$erro = "";
 
 // Se já está logado, vai direto para o painel
 if (!empty($_SESSION['admin_aprovador'])) {
@@ -8,7 +9,7 @@ if (!empty($_SESSION['admin_aprovador'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if ($_POST['senha'] === 'Bento121021@') {
+    if (isset($_POST['senha']) && $_POST['senha'] === 'Bento121021@') {
         $_SESSION['admin_aprovador'] = true;
         header('Location: admin_panel.php');
         exit;
@@ -27,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
 <div class="admin-login-container">
     <h2>Área do Administrador</h2>
-    <?php if (!empty($erro)) echo '<p class="error">'.$erro.'</p>'; ?>
+    <?php if (!empty($erro)) echo '<p class="error">'.htmlspecialchars($erro).'</p>'; ?>
     <form method="post">
         <label for="senha">Senha:</label>
         <input type="password" name="senha" id="senha" required>

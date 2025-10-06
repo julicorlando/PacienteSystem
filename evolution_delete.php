@@ -7,7 +7,7 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
@@ -32,16 +32,18 @@ if (!$evolution_id || !$patient_id) {
 }
 
 // Verify evolution belongs to a patient of the current user
-$sql = "SELECT e.id FROM evolucoes e JOIN pacientes p ON e.paciente_id = p.id WHERE e.id = ? AND e.paciente_id = ? AND p.usuario_id = ?";
-$evolucao = $db->fetch($sql, [$evolution_id, $patient_id, $user_id]);
+$stmtEvo = $db->prepare("SELECT e.id FROM evolucoes e JOIN pacientes p ON e.paciente_id = p.id WHERE e.id = ? AND e.paciente_id = ? AND p.usuario_id = ?");
+$stmtEvo->execute([$evolution_id, $patient_id, $user_id]);
+$evolucao = $stmtEvo->fetch(PDO::FETCH_ASSOC);
+
 if (!$evolucao) {
     redirect('dashboard.php', 'Evolução não encontrada.', 'error');
 }
 
 // Delete evolution from database
 try {
-    $sql = "DELETE FROM evolucoes WHERE id = ?";
-    $db->execute($sql, [$evolution_id]);
+    $stmtDel = $db->prepare("DELETE FROM evolucoes WHERE id = ?");
+    $stmtDel->execute([$evolution_id]);
     redirect("evolution_list.php?patient_id=$patient_id", 'Evolução excluída com sucesso!');
 } catch (Exception $e) {
     redirect("evolution_list.php?patient_id=$patient_id", 'Erro ao excluir evolução: ' . $e->getMessage(), 'error');

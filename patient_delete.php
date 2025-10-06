@@ -7,14 +7,18 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
     exit;
 }
 
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
+// Busca usuário logado
+$stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 if (!$user || !$user['aprovado']) {
     session_destroy();
     redirect('login.php?error=acesso_bloqueado');
@@ -29,8 +33,10 @@ if (!$patient_id) {
 }
 
 // Get patient details (ensure it belongs to current user)
-$sql = "SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?";
-$paciente = $db->fetch($sql, [$patient_id, $user['id']]);
+$stmtPac = $db->prepare("SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?");
+$stmtPac->execute([$patient_id, $user['id']]);
+$paciente = $stmtPac->fetch(PDO::FETCH_ASSOC);
+
 if (!$paciente) {
     redirect('dashboard.php', 'Paciente não encontrado.', 'error');
 }
@@ -39,17 +45,17 @@ if (!$paciente) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrf_token = $_POST['csrf_token'] ?? '';
     $confirm = $_POST['confirm'] ?? '';
-    
+
     // Verify CSRF token
     if (!verifyCSRFToken($csrf_token)) {
         redirect('dashboard.php', 'Token de segurança inválido.', 'error');
     }
-    
+
     if ($confirm === 'yes') {
         try {
             // Delete patient and all related data (due to CASCADE in database)
-            $sql = "DELETE FROM pacientes WHERE id = ? AND usuario_id = ?";
-            $db->execute($sql, [$patient_id, $user['id']]);
+            $stmtDel = $db->prepare("DELETE FROM pacientes WHERE id = ? AND usuario_id = ?");
+            $stmtDel->execute([$patient_id, $user['id']]);
             redirect('dashboard.php', 'Paciente excluído com sucesso!');
         } catch (Exception $e) {
             redirect('dashboard.php', 'Erro ao excluir paciente: ' . $e->getMessage(), 'error');

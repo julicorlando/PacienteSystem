@@ -7,7 +7,7 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
@@ -24,16 +24,18 @@ if (!$patient_id) {
 }
 
 // Get patient details (ensure it belongs to current user)
-$sql = "SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?";
-$paciente = $db->fetch($sql, [$patient_id, $user_id]);
+$stmtPac = $db->prepare("SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?");
+$stmtPac->execute([$patient_id, $user_id]);
+$paciente = $stmtPac->fetch(PDO::FETCH_ASSOC);
 
 if (!$paciente) {
     redirect('dashboard.php', 'Paciente não encontrado.', 'error');
 }
 
 // Get evolutions
-$sql = "SELECT * FROM evolucoes WHERE paciente_id = ? ORDER BY data DESC";
-$evolucoes = $db->fetchAll($sql, [$patient_id]);
+$stmtEvo = $db->prepare("SELECT * FROM evolucoes WHERE paciente_id = ? ORDER BY data DESC");
+$stmtEvo->execute([$patient_id]);
+$evolucoes = $stmtEvo->fetchAll(PDO::FETCH_ASSOC);
 
 $page_title = 'Evoluções - ' . $paciente['nome'];
 $css_files = ['evolucao.css'];

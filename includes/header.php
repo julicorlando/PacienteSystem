@@ -9,22 +9,23 @@ require_once __DIR__ . '/functions.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-$db = getDB();
+$db = db(); // CORRIGIDO
 
-// Controle de login/aprovação para navegação protegida
 $isLoggedIn = isset($_SESSION['user_id']);
 $user = null;
+$autoCadastroLink = '';
 if ($isLoggedIn) {
-    $user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
-    // Se usuário não está aprovado, força logout e bloqueia navegação
+    $stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+    $stmt->execute([$_SESSION['user_id']]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$user || !$user['aprovado']) {
         session_destroy();
         redirect('login.php?error=acesso_bloqueado');
         exit;
     }
+    $autoCadastroLink = "www.josdev.com.br/sp/auto_cadastro_paciente.php?usuario_id=" . urlencode($user['id']);
 }
 
-// Get flash message if any
 $flash = getFlashMessage();
 ?>
 
@@ -69,7 +70,8 @@ $flash = getFlashMessage();
             <?php if ($isLoggedIn): ?>
                 <li><a href="dashboard.php">Listar Pacientes</a></li>
                 <li><a href="patient_add.php">Cadastrar Paciente</a></li>
-                <!--<li><a href="register.php">Cadastrar Novo Usuário</a></li>-->
+                <li><a href="pgto.php">Meus Pagamentos</a></li>
+                <li><a href="register.php">Editar Meu Cadastro</a></li>
                 <li>
                     <a href="logout.php" class="btn-modern sair-btn">
                         <span>Sair</span>
@@ -78,6 +80,16 @@ $flash = getFlashMessage();
                         </svg>
                     </a>
                 </li>
+                <?php if ($autoCadastroLink): ?>
+                <li>
+                    <button type="button"
+                        onclick="navigator.clipboard.writeText('<?php echo $autoCadastroLink; ?>');
+                                 this.innerText = 'Copiado!'; setTimeout(() => this.innerText = 'Auto Cadastro', 2000);"
+                        style="padding:8px 14px; background: #1976d2; color: #fff; border:none; border-radius:5px; cursor:pointer; font-weight: bold;">
+                        Auto Cadastro
+                    </button>
+                </li>
+                <?php endif; ?>
             <?php else: ?>
                 <li><a href="login.php">Acesso Restrito</a></li>
             <?php endif; ?>

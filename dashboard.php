@@ -7,7 +7,7 @@
 require_once 'includes/functions.php';
 
 session_start();
-$db = getDB();
+$db = db(); // CORRIGIDO!
 
 // Protege o acesso: exige login e aprovação
 if (!isset($_SESSION['user_id'])) {
@@ -16,7 +16,10 @@ if (!isset($_SESSION['user_id'])) {
 }
 
 // Busca usuário logado
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
+$stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 if (!$user || !$user['aprovado']) {
     session_destroy();
     redirect('login.php?error=acesso_bloqueado');
@@ -28,8 +31,9 @@ $sql = "SELECT id, nome, telefone, email, cpf, created_at
         FROM pacientes 
         WHERE usuario_id = ? 
         ORDER BY nome ASC";
-
-$pacientes = $db->fetchAll($sql, [$user['id']]);
+$stmtPac = $db->prepare($sql);
+$stmtPac->execute([$user['id']]);
+$pacientes = $stmtPac->fetchAll(PDO::FETCH_ASSOC);
 
 // Função para abreviar nome: "Maria dos Santos Oliveira" => "Maria S. Oliveira"
 function abreviarNome($nome) {

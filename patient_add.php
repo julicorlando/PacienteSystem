@@ -7,14 +7,18 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
     exit;
 }
 
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
+// Busca usuário logado
+$stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 if (!$user || !$user['aprovado']) {
     session_destroy();
     redirect('login.php?error=acesso_bloqueado');
@@ -88,7 +92,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     
     // Check if CPF already exists
     if (!empty($data['cpf'])) {
-        $existing = $db->fetch("SELECT id FROM pacientes WHERE cpf = ?", [$data['cpf']]);
+        $stmtCpf = $db->prepare("SELECT id FROM pacientes WHERE cpf = ?");
+        $stmtCpf->execute([$data['cpf']]);
+        $existing = $stmtCpf->fetch(PDO::FETCH_ASSOC);
         if ($existing) {
             $errors[] = 'CPF já cadastrado.';
         }
@@ -120,7 +126,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $data['responsavel_endereco'], $data['responsavel_contato'], $data['responsavel_parentesco']
             ];
             
-            $db->execute($sql, $params);
+            $stmtInsert = $db->prepare($sql);
+            $stmtInsert->execute($params);
             redirect('dashboard.php', 'Paciente cadastrado com sucesso!');
             
         } catch (Exception $e) {
@@ -154,7 +161,6 @@ require_once 'includes/header.php';
     </div>
 <?php endif; ?>
 
-<!-- Formulário de Cadastro -->
 <main>
     <form method="post" class="form-cadastro">
         <input type="hidden" name="csrf_token" value="<?php echo generateCSRFToken(); ?>">
@@ -194,7 +200,6 @@ require_once 'includes/header.php';
                    value="<?php echo htmlspecialchars($_POST['telefone'] ?? ''); ?>">
         </p>
         
-        <!-- Novo campo: Telefone Alternativo -->
         <p>
             <label for="id_telefone_alternativo">Telefone alternativo:</label>
             <input type="text" name="telefone_alternativo" id="id_telefone_alternativo" maxlength="15"
@@ -213,13 +218,11 @@ require_once 'includes/header.php';
                    value="<?php echo htmlspecialchars($_POST['email'] ?? ''); ?>">
         </p>
         
-        <!-- Campo atualizado: Possui Filhos -->
         <p>
             <label for="id_possui_filhos">Possui Filhos?</label>
             <?php echo generateSelect('possui_filhos', $options['sim_nao'], $_POST['possui_filhos'] ?? '', 'id="id_possui_filhos" required'); ?>
         </p>
         
-        <!-- Novo campo: Menor de Idade/Tutelado -->
         <p>
             <label for="id_e_menor_tutelado">É menor de idade ou tutelado?</label>
             <?php echo generateSelect('e_menor_tutelado', $options['sim_nao'], $_POST['e_menor_tutelado'] ?? '', 'id="id_e_menor_tutelado" required onchange="toggleResponsavelFields()"'); ?>
@@ -264,7 +267,6 @@ require_once 'includes/header.php';
             <?php echo generateSelect('atendimento', $options['sim_nao'], $_POST['atendimento'] ?? '', 'id="id_atendimento" required'); ?>
         </p>
         
-        <!-- Campos separados conforme solicitação -->
         <p>
             <label for="id_tipo_atendimento_ofertado">Tipo de Atendimento Ofertado:</label>
             <textarea name="tipo_atendimento_ofertado" id="id_tipo_atendimento_ofertado" maxlength="500" placeholder="Descreva o tipo de atendimento que será oferecido..."><?php echo htmlspecialchars($_POST['tipo_atendimento_ofertado'] ?? ''); ?></textarea>
@@ -274,8 +276,6 @@ require_once 'includes/header.php';
             <label for="id_motivo_procura_queixa">Motivo da Procura/Queixa:</label>
             <textarea name="motivo_procura_queixa" id="id_motivo_procura_queixa" maxlength="500" placeholder="Descreva o motivo da procura ou queixa do paciente..."><?php echo htmlspecialchars($_POST['motivo_procura_queixa'] ?? ''); ?></textarea>
         </p>
-        
-        <!-- Campo religião removido conforme solicitação -->
         
         <p>
             <label for="id_escolaridade">Escolaridade:</label>
@@ -310,7 +310,6 @@ require_once 'includes/header.php';
                    value="<?php echo htmlspecialchars($_POST['disponibilidade'] ?? ''); ?>">
         </p>
         
-        <!-- Campo rede de apoio melhorado para texto livre -->
         <p>
             <label for="id_rede_de_apoio">Rede de apoio:</label>
             <textarea name="rede_de_apoio" id="id_rede_de_apoio" maxlength="1000" placeholder="Descreva a rede de apoio do paciente (família, amigos, instituições, etc.)"><?php echo htmlspecialchars($_POST['rede_de_apoio'] ?? ''); ?></textarea>
@@ -321,8 +320,6 @@ require_once 'includes/header.php';
             <input type="text" name="contato_de_emergencia" id="id_contato_de_emergencia" maxlength="100"
                    value="<?php echo htmlspecialchars($_POST['contato_de_emergencia'] ?? ''); ?>">
         </p>
-        
-        <!-- Campo motivo_e_objetivo removido pois foi separado em tipo_atendimento_ofertado e motivo_procura_queixa -->
         
         <p>
             <label for="id_observacoes">Observações:</label>
@@ -336,7 +333,6 @@ require_once 'includes/header.php';
     </form>
 </main>
 
-<!-- JavaScript para controle de exibição dos campos do responsável -->
 <script>
 function toggleResponsavelFields() {
     const menorTutelado = document.getElementById('id_e_menor_tutelado').value;
@@ -344,14 +340,12 @@ function toggleResponsavelFields() {
     
     if (menorTutelado === 'Sim') {
         responsavelSection.style.display = 'block';
-        // Tornar campos obrigatórios
         document.getElementById('id_responsavel_nome').required = true;
         document.getElementById('id_responsavel_cpf').required = true;
         document.getElementById('id_responsavel_contato').required = true;
         document.getElementById('id_responsavel_parentesco').required = true;
     } else {
         responsavelSection.style.display = 'none';
-        // Remover obrigatoriedade
         document.getElementById('id_responsavel_nome').required = false;
         document.getElementById('id_responsavel_cpf').required = false;
         document.getElementById('id_responsavel_contato').required = false;
@@ -359,7 +353,6 @@ function toggleResponsavelFields() {
     }
 }
 
-// Executar ao carregar a página para casos de reload com dados preenchidos
 document.addEventListener('DOMContentLoaded', function() {
     toggleResponsavelFields();
 });

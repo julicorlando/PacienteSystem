@@ -7,14 +7,18 @@
 require_once 'includes/functions.php';
 
 if (session_status() === PHP_SESSION_NONE) session_start();
-$db = getDB();
+$db = db();
 
 if (!isset($_SESSION['user_id'])) {
     redirect('login.php');
     exit;
 }
 
-$user = $db->fetch("SELECT * FROM users WHERE id = ?", [$_SESSION['user_id']]);
+// Busca usuário logado
+$stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 if (!$user || !$user['aprovado']) {
     session_destroy();
     redirect('login.php?error=acesso_bloqueado');
@@ -29,15 +33,18 @@ if (!$patient_id) {
 }
 
 // Get patient details (ensure it belongs to current user)
-$sql = "SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?";
-$paciente = $db->fetch($sql, [$patient_id, $user['id']]);
+$stmtPac = $db->prepare("SELECT id, nome FROM pacientes WHERE id = ? AND usuario_id = ?");
+$stmtPac->execute([$patient_id, $user['id']]);
+$paciente = $stmtPac->fetch(PDO::FETCH_ASSOC);
+
 if (!$paciente) {
     redirect('dashboard.php', 'Paciente não encontrado.', 'error');
 }
 
 // Get patient payments
-$sql = "SELECT * FROM pagamentos WHERE paciente_id = ? ORDER BY data_pagamento DESC";
-$pagamentos = $db->fetchAll($sql, [$patient_id]);
+$stmtPag = $db->prepare("SELECT * FROM pagamentos WHERE paciente_id = ? ORDER BY data_pagamento DESC");
+$stmtPag->execute([$patient_id]);
+$pagamentos = $stmtPag->fetchAll(PDO::FETCH_ASSOC);
 
 // Calculate total
 $total = 0;

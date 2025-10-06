@@ -4,8 +4,20 @@
  * Sistema de Pacientes - PHP Migration
  */
 
-// Inclui a configuração e classe Database
-require_once __DIR__ . '/../config/database.php';
+// Inclui a configuração de banco (se necessário, ajuste o caminho)
+// require_once __DIR__ . '/../config/database.php';
+
+/**
+ * Função global de conexão PDO
+ * AJUSTE OS PARÂMETROS PARA SEU BANCO!
+ */
+function db() {
+    static $db;
+    if ($db) return $db;
+    $db = new PDO("mysql:host=localhost;dbname=josdevco_db_saude;charset=utf8", "josdevco_db_saude", "Bento121021@");
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    return $db;
+}
 
 /**
  * Sanitize input data
@@ -124,7 +136,7 @@ function getFlashMessage() {
 /**
  * File upload handler
  */
-function handleFileUpload($file, $upload_dir = MEDIA_PATH . 'uploads/') {
+function handleFileUpload($file, $upload_dir = 'uploads/') {
     if (!isset($file['error']) || is_array($file['error'])) {
         return ['success' => false, 'message' => 'Invalid file upload'];
     }
@@ -139,7 +151,7 @@ function handleFileUpload($file, $upload_dir = MEDIA_PATH . 'uploads/') {
         default:
             return ['success' => false, 'message' => 'Unknown upload error'];
     }
-    if ($file['size'] > UPLOAD_MAX_SIZE) {
+    if ($file['size'] > (1024 * 1024 * 5)) { // 5MB padrão
         return ['success' => false, 'message' => 'File too large'];
     }
     if (!is_dir($upload_dir)) {
@@ -161,7 +173,6 @@ function handleFileUpload($file, $upload_dir = MEDIA_PATH . 'uploads/') {
 
 /**
  * Get select options for forms
- * Atualizado com as novas opções conforme melhorias solicitadas
  */
 function getSelectOptions() {
     return [
@@ -176,14 +187,14 @@ function getSelectOptions() {
             'Solteiro(a)' => 'Solteiro(a)',
             'Divorciado(a)' => 'Divorciado(a)',
             'Viúvo(a)' => 'Viúvo(a)',
-            'Não se aplica' => 'Não se aplica' // Nova opção adicionada
+            'Não se aplica' => 'Não se aplica'
         ],
         'sim_nao' => [
             'Sim' => 'Sim',
             'Não' => 'Não'
         ],
         'escolaridade' => [
-            'Sem escolaridade' => 'Sem escolaridade', // Nova opção adicionada
+            'Sem escolaridade' => 'Sem escolaridade',
             'Fundamental' => 'Fundamental',
             'Médio' => 'Médio',
             'Superior Completo' => 'Superior Completo',
@@ -198,13 +209,11 @@ function getSelectOptions() {
             'Cartão de Crédito' => 'Cartão de Crédito',
             'Cartão de Débito' => 'Cartão de Débito'
         ],
-        // Novas opções para os campos de pagamento
         'tipo_pagamento' => [
             'Particular' => 'Particular',
             'Convênio' => 'Convênio',
             'Clínica' => 'Clínica'
         ],
-        // Opções para grau de parentesco do responsável
         'parentesco' => [
             'Pai' => 'Pai',
             'Mãe' => 'Mãe',
@@ -257,7 +266,6 @@ function paginate($total_records, $records_per_page, $current_page, $base_url) {
  * Validate username format
  */
 function validateUsername($username) {
-    // Aceita letras, números, _ , entre 3 e 150 caracteres
     return preg_match('/^[a-zA-Z0-9_]{3,150}$/', $username);
 }
 
@@ -279,7 +287,43 @@ function validatePassword($password) {
     if (preg_match('/^\d+$/', $password)) {
         $errors[] = 'A senha não pode ser inteiramente numérica.';
     }
-    // Adicione outras regras conforme desejar
     return $errors;
+}
+
+/**
+ * Função para criar cobrança mensal automática para profissionais liberados
+ */
+function criarCobrancaMensalProfissionais() {
+    $db = db();
+    $config = $db->query("SELECT valor FROM configuracoes WHERE chave='valor_mensalidade'")->fetch(PDO::FETCH_ASSOC);
+    $valor_mensalidade = isset($config['valor']) ? floatval($config['valor']) : 100.00;
+    $mes_referencia = date('Y-m-01');
+    $profissionais = $db->query("SELECT id FROM users WHERE aprovado=1")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($profissionais as $prof) {
+        $existe = $db->prepare("SELECT id FROM cobrancas WHERE usuario_id=? AND mes_referencia=?");
+        $existe->execute([$prof['id'], $mes_referencia]);
+        if (!$existe->fetchColumn()) {
+            $db->prepare("INSERT INTO cobrancas (usuario_id, mes_referencia, valor) VALUES (?, ?, ?)")->execute([
+                $prof['id'], $mes_referencia, $valor_mensalidade
+            ]);
+        }
+    }
+}
+
+/**
+ * Função para gerar cobrança automática ao aprovar novo profissional
+ */
+function criarCobrancaNovoProfissional($usuario_id) {
+    $db = db();
+    $config = $db->query("SELECT valor FROM configuracoes WHERE chave='valor_mensalidade'")->fetch(PDO::FETCH_ASSOC);
+    $valor_mensalidade = isset($config['valor']) ? floatval($config['valor']) : 100.00;
+    $mes_referencia = date('Y-m-01');
+    $existe = $db->prepare("SELECT id FROM cobrancas WHERE usuario_id=? AND mes_referencia=?");
+    $existe->execute([$usuario_id, $mes_referencia]);
+    if (!$existe->fetchColumn()) {
+        $db->prepare("INSERT INTO cobrancas (usuario_id, mes_referencia, valor) VALUES (?, ?, ?)")->execute([
+            $usuario_id, $mes_referencia, $valor_mensalidade
+        ]);
+    }
 }
 ?>
